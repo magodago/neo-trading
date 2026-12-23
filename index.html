@@ -144,7 +144,7 @@ const LS="neotrading_v1";
 let st=load();
 let sel="BTC";
 let px={}, ch={}, klines=[], sma={};
-let ws=null, wsOk=false, lastKlineFetch=0, botBusy=false;
+let ws=null, wsOk=false, lastKlineFetch=0, botBusy=false, SERVER=false;
 
 function load(){
   try{const s=JSON.parse(localStorage.getItem(LS));if(s&&s.cash!=null)return s;}catch(e){}
@@ -182,7 +182,7 @@ function render(){
   // historial
   const lg=document.getElementById("log");
   if(!st.trades.length)lg.innerHTML='<div style="color:var(--dim);font-size:13px">Sin operaciones todavía.</div>';
-  else lg.innerHTML=st.trades.map(t=>{const d=new Date(t.t);const hh=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
+  else lg.innerHTML=st.trades.map(t=>{t={...t,a:t.a||t.symbol,q:t.q||t.qty};const d=new Date(t.t);const hh=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
     return `<div class="lg"><span class="t">${d.getDate()}/${d.getMonth()+1} ${hh}</span><span class="${t.side==="COMPRA"?"buy":"sellc"}">${t.side} ${t.a} ${fp(t.q)} @ ${fp(t.price)}</span><span>${fmt(t.eur)}</span></div>`}).join("");
   document.getElementById("bot").checked=!!st.bot;
   drawEq();
@@ -318,7 +318,19 @@ function connectWS(){
 }
 // PWA
 if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(()=>{})}
-connectWS();fetch24();fetchKlines();render();
+function loadServer(){
+  fetch("state.json?ts="+Date.now()).then(r=>r.ok?r.json():null).then(d=>{
+    if(!d||d.cash==null||!d.server)return;
+    const eqs=(d.eq||[]).map(x=>({t:x.t,v:x.v}));
+    if(eqs.length<2)eqs.unshift({t:(d.created||Date.now())-1,v:START});
+    st={cash:d.cash,pos:d.pos||{},trades:(d.trades||[]).slice(),bot:true,eqHist:eqs};
+    SERVER=true;render();
+    document.getElementById("status").textContent="Cuenta del BOT NEO · servidor 24/7 · datos reales de Binance";
+    ["btnBuy","btnSell","btnSellAll","bot"].forEach(i=>{const el=document.getElementById(i);if(el){el.disabled=true;el.style.opacity=.35}});
+  }).catch(()=>{});
+}
+connectWS();fetch24();fetchKlines();render();loadServer();
+setInterval(()=>{if(SERVER)loadServer()},60000);
 setInterval(()=>{fetch24();fetchKlines();runBot()},15000);
 setInterval(()=>{st.eqHist.push({t:Date.now(),v:equity()});if(st.eqHist.length>1000)st.eqHist.shift();save();drawEq()},60000);
 window.addEventListener("resize",()=>{drawChart();drawEq()});
